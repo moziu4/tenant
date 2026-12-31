@@ -4,8 +4,7 @@ use chrono::{NaiveDate, Utc};
 use mongodb::bson::DateTime;
 
 /// Convierte `NaiveDate` a `bson::DateTime` de MongoDB
-pub fn naive_date_to_bson_datetime(date: NaiveDate) -> DateTime
-{
+pub fn naive_date_to_bson_datetime(date: NaiveDate) -> DateTime {
     // Convertir `NaiveDate` a un `SystemTime`
     let d = date.and_hms_opt(0, 0, 0).unwrap_or_default(); // Hora en 00:00:00
     let unix_time = d.and_utc().timestamp();
@@ -19,8 +18,7 @@ pub fn naive_date_to_bson_datetime(date: NaiveDate) -> DateTime
 }
 
 /// Convierte `bson::DateTime` a `NaiveDate` de chrono
-pub fn bson_datetime_to_naive_date(bson_dt: DateTime) -> NaiveDate
-{
+pub fn bson_datetime_to_naive_date(bson_dt: DateTime) -> NaiveDate {
     // Convertir `bson::DateTime` a `SystemTime`
     let system_time = bson_dt.to_system_time();
     // Convertir a `chrono::DateTime<Utc>`

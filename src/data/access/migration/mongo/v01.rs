@@ -1,6 +1,6 @@
-use mongodb::error::Error as MongoError;
 use crate::data::access::migration::{Migration, MigrationContext};
 use async_trait::async_trait;
+use mongodb::error::Error as MongoError;
 
 pub struct Migration001;
 
@@ -16,9 +16,9 @@ impl Migration for Migration001 {
 
         // Crear colecciones
         let collections = vec!["organization", "tenant", "migrations", "plans"];
-        
+
         for coll_name in collections {
-            // MongoDB crea las colecciones automáticamente al insertar, 
+            // MongoDB crea las colecciones automáticamente al insertar,
             // pero podemos crearlas explícitamente si queremos asegurar su existencia.
             match db.create_collection(coll_name).await {
                 Ok(_) => println!("Colección '{}' creada correctamente.", coll_name),
@@ -27,7 +27,7 @@ impl Migration for Migration001 {
                     if !e.to_string().contains("already exists") {
                         return Err(e);
                     }
-                }
+                },
             }
         }
 

@@ -1,15 +1,15 @@
-use std::sync::Arc;
 use crate::context::Context;
 use crate::core::commands::tenant_command::TenantCommand;
 use crate::core::domain::tenant::tenant_error::TenantError;
-use crate::core::domain::tenant::tenant_type::{Tenant, NewTenant, TenantState};
+use crate::core::domain::tenant::tenant_type::{NewTenant, Tenant, TenantState};
 use crate::core::domain::tenant::TenantEntity;
 use crate::data::access::tenant_repo::MongoTenantRepo;
+use crate::handlers::messages::nats_handler::NatsHandler;
+use crate::handlers::messages::{EntityType, StateChangedEvent, TenantCreatedEvent};
 use crate::utils::cache::RedisCache;
 use crate::utils::cache_error::CacheError;
-use crate::utils::domains_ids::{TenantID, OrganizationID};
-use crate::handlers::messages::nats_handler::NatsHandler;
-use crate::handlers::messages::{StateChangedEvent, EntityType, TenantCreatedEvent};
+use crate::utils::domains_ids::{OrganizationID, TenantID};
+use std::sync::Arc;
 
 pub struct TenantOps<'a> {
     repo: &'a MongoTenantRepo,
@@ -20,18 +20,19 @@ pub struct TenantOps<'a> {
 
 impl<'a> TenantOps<'a> {
     pub fn new(repo: &'a MongoTenantRepo, context: &'a Context) -> Self {
-        Self { 
+        Self {
             repo,
             context,
             redis_cache: context.get_redis_cache(),
-            nats_handler: context.get_nats_handler()
+            nats_handler: context.get_nats_handler(),
         }
     }
 
     pub async fn create_tenant(&self, new_tenant: NewTenant) -> Result<Tenant, TenantError> {
         // 1. Validar que la organización existe y está activa
         let organization_repo = self.context.get_organization_repo();
-        let org = organization_repo.fetch_by_id(new_tenant.organization_id.clone())
+        let org = organization_repo
+            .fetch_by_id(new_tenant.organization_id.clone())
             .await
             .map_err(|_| TenantError::OrganizationNotFound)?;
 
@@ -39,51 +40,9 @@ impl<'a> TenantOps<'a> {
             return Err(TenantError::OrganizationInactive);
         }
 
-        // 2. Validar que el plan de la organización existe y que las features solicitadas están permitidas por el plan
-        let plan_repo = self.context.get_plan_repo();
-        let org_plan = plan_repo.fetch_by_id(org.plan.clone())
-            .await
-            .map_err(|_| TenantError::PlanNotFound)?;
-
-        if org_plan.state == crate::core::domain::plans::plan_type::PlanState::Inactive {
-            return Err(TenantError::PlanNotFound);
-        }
-
-        // 3. Validar límite de tenants si aplica (limit_tenant > 0)
-        if org_plan.limit_tenant > 0 && new_tenant.state == TenantState::Active {
-            let existing_tenants = self.repo.fetch_all(Some(new_tenant.organization_id.clone())).await?;
-            let active_count = existing_tenants.iter().filter(|t| t.state == TenantState::Active).count();
-            if (active_count as i32) >= org_plan.limit_tenant {
-                return Err(TenantError::TenantLimitReached);
-            }
-        }
-
-        // 4. Si el tenant tiene un plan propio de tenant (plan_id), validarlo
-        if let Some(ref tenant_plan_id) = new_tenant.plan_id {
-            let tenant_plan = plan_repo.fetch_by_id(tenant_plan_id.clone())
-                .await
-                .map_err(|_| TenantError::TenantPlanNotFound)?;
-
-            if tenant_plan.target != crate::core::domain::plans::plan_type::PlanTarget::Tenant {
-                return Err(TenantError::InvalidTenantPlan("Selected plan is not a tenant plan".to_string()));
-            }
-
-            if tenant_plan.state == crate::core::domain::plans::plan_type::PlanState::Inactive {
-                return Err(TenantError::TenantPlanInactive);
-            }
-
-            if let Some(ref allowed_org_id) = tenant_plan.organization_id {
-                if *allowed_org_id != new_tenant.organization_id {
-                    return Err(TenantError::TenantPlanNotAllowedForOrganization);
-                }
-            }
-
-            // Validar que las features del plan de tenant están permitidas por el plan de la organización
-        }
-
         let entity = TenantEntity::new(new_tenant, self.repo);
         let tenant = entity.create().await?;
-        
+
         // Notificar creación de tenant vía NATS
         if let Some(id) = &tenant.id {
             let event = TenantCreatedEvent {
@@ -92,10 +51,12 @@ impl<'a> TenantOps<'a> {
                 name: org.name.clone(),
                 available_languages: tenant.available_languages.clone(),
                 features: org.features.clone(),
-                plan_id: tenant.plan_id.as_ref().map(|p| p.to_string()),
             };
             println!("Event: {:?}", event);
-            let _ = self.nats_handler.publish_tenant_created(event).await;
+            let _ = self
+                .nats_handler
+                .publish_tenant_created(event)
+                .await;
         }
 
         self.clear_cache().await?;
@@ -120,22 +81,34 @@ impl<'a> TenantOps<'a> {
         self.repo.fetch_by_id(id).await
     }
 
-    pub async fn get_tenants_by_organization_id(&self, organization_id: OrganizationID) -> Result<Vec<Tenant>, TenantError> {
-        self.repo.fetch_by_organization_id(organization_id).await
+    pub async fn get_tenants_by_organization_id(
+        &self,
+        organization_id: OrganizationID,
+    ) -> Result<Vec<Tenant>, TenantError> {
+        self.repo
+            .fetch_by_organization_id(organization_id)
+            .await
     }
 
     pub async fn load_tenant_by_host(&self, _host: String) -> Result<Tenant, TenantError> {
-        self.repo.fetch_all(None).await?
+        self.repo
+            .fetch_all(None)
+            .await?
             .into_iter()
             .next()
             .ok_or(TenantError::TenantNotFound)
     }
 
-    pub async fn dispatch_commands(&self, tenant_id: TenantID, commands: &[TenantCommand]) -> Result<Tenant, TenantError> {
+    pub async fn dispatch_commands(
+        &self,
+        tenant_id: TenantID,
+        commands: &[TenantCommand],
+    ) -> Result<Tenant, TenantError> {
         let mut entity = TenantEntity::load_by_id(tenant_id, self.repo).await?;
 
         for command in commands {
-            self.dispatch_command(&mut entity, command).await?;
+            self.dispatch_command(&mut entity, command)
+                .await?;
         }
 
         let tenant = self.repo.save(entity.get_props().clone()).await?;
@@ -143,64 +116,24 @@ impl<'a> TenantOps<'a> {
         Ok(tenant)
     }
 
-    async fn dispatch_command(&self, entity: &mut TenantEntity<'a>, command: &TenantCommand) -> Result<(), TenantError> {
+    async fn dispatch_command(
+        &self,
+        entity: &mut TenantEntity<'a>,
+        command: &TenantCommand,
+    ) -> Result<(), TenantError> {
         match command {
             TenantCommand::UpdateState { state } => {
                 let old_state = entity.get_props().state.clone();
                 if *state == TenantState::Active && old_state != TenantState::Active {
                     // Validar que la organización existe y está activa
                     let organization_repo = self.context.get_organization_repo();
-                    let org = organization_repo.fetch_by_id(entity.get_props().organization_id.clone())
+                    let org = organization_repo
+                        .fetch_by_id(entity.get_props().organization_id.clone())
                         .await
                         .map_err(|_| TenantError::OrganizationNotFound)?;
 
                     if org.state == crate::core::commands::organization_command::OrganizationState::Inactive {
                         return Err(TenantError::OrganizationInactive);
-                    }
-
-                    // Validar que el plan de la organización existe, está activo y permite las features
-                    let plan_repo = self.context.get_plan_repo();
-                    let org_plan = plan_repo.fetch_by_id(org.plan.clone())
-                        .await
-                        .map_err(|_| TenantError::PlanNotFound)?;
-
-                    if org_plan.state == crate::core::domain::plans::plan_type::PlanState::Inactive {
-                        return Err(TenantError::PlanNotFound);
-                    }
-
-                    // Validar límite de tenants si aplica (limit_tenant > 0)
-                    if org_plan.limit_tenant > 0 {
-                        let existing_tenants = self.repo.fetch_all(Some(entity.get_props().organization_id.clone())).await?;
-                        let current_id = entity.get_props().id.as_ref();
-                        let active_count = existing_tenants.iter().filter(|t| t.state == TenantState::Active && t.id.as_ref() != current_id).count();
-                        if (active_count as i32) >= org_plan.limit_tenant {
-                            return Err(TenantError::TenantLimitReached);
-                        }
-                    }
-
-                    // Si el tenant tiene un plan propio asignado, validar también contra él y contra org_plan
-                    if let Some(ref tenant_plan_id) = entity.get_props().plan_id {
-                        let tenant_plan = plan_repo.fetch_by_id(tenant_plan_id.clone())
-                            .await
-                            .map_err(|_| TenantError::TenantPlanNotFound)?;
-
-                        if tenant_plan.target != crate::core::domain::plans::plan_type::PlanTarget::Tenant {
-                            return Err(TenantError::InvalidTenantPlan("Selected plan is not a tenant plan".to_string()));
-                        }
-
-                        if tenant_plan.state == crate::core::domain::plans::plan_type::PlanState::Inactive {
-                            return Err(TenantError::TenantPlanInactive);
-                        }
-
-                        if let Some(ref allowed_org_id) = tenant_plan.organization_id {
-                            if *allowed_org_id != entity.get_props().organization_id {
-                                return Err(TenantError::TenantPlanNotAllowedForOrganization);
-                            }
-                        }
-
-                        tenant_plan.features.validate_against_plan(&org_plan.features)
-                            .map_err(TenantError::FeatureNotAllowedByPlan)?;
-
                     }
                 }
 
@@ -209,52 +142,34 @@ impl<'a> TenantOps<'a> {
                 if old_state != *state {
                     let event = StateChangedEvent {
                         entity_type: EntityType::Tenant,
-                        entity_id: entity.get_props().id.as_ref().unwrap().to_string(),
+                        entity_id: entity
+                            .get_props()
+                            .id
+                            .as_ref()
+                            .unwrap()
+                            .to_string(),
                         state: state.clone(),
                     };
-                    let _ = self.nats_handler.publish_state_changed(event).await;
+                    let _ = self
+                        .nats_handler
+                        .publish_state_changed(event)
+                        .await;
                 }
                 Ok(())
             },
-            TenantCommand::UpdateRegistrationType { registration_type } => entity.update_registration_type(registration_type.clone()),
-            TenantCommand::UpdatePlan { plan_id } => {
-                if let Some(ref pid) = plan_id {
-                    let plan_repo = self.context.get_plan_repo();
-                    let tenant_plan = plan_repo.fetch_by_id(pid.clone())
-                        .await
-                        .map_err(|_| TenantError::TenantPlanNotFound)?;
-
-                    if tenant_plan.target != crate::core::domain::plans::plan_type::PlanTarget::Tenant {
-                        return Err(TenantError::InvalidTenantPlan("Selected plan is not a tenant plan".to_string()));
-                    }
-
-                    if tenant_plan.state == crate::core::domain::plans::plan_type::PlanState::Inactive {
-                        return Err(TenantError::TenantPlanInactive);
-                    }
-
-                    if let Some(ref allowed_org_id) = tenant_plan.organization_id {
-                        if *allowed_org_id != entity.get_props().organization_id {
-                            return Err(TenantError::TenantPlanNotAllowedForOrganization);
-                        }
-                    }
-
-                    let organization_repo = self.context.get_organization_repo();
-                    let org = organization_repo.fetch_by_id(entity.get_props().organization_id.clone())
-                        .await
-                        .map_err(|_| TenantError::OrganizationNotFound)?;
-
-                    let org_plan = plan_repo.fetch_by_id(org.plan.clone())
-                        .await
-                        .map_err(|_| TenantError::PlanNotFound)?;
-
-                }
-
-                entity.update_plan_id(plan_id.clone())
+            TenantCommand::UpdateRegistrationType { registration_type } => {
+                entity.update_registration_type(registration_type.clone())
             },
-            TenantCommand::UpdateDefaultLanguage { default_language } => entity.update_default_language(default_language.clone()),
-            TenantCommand::UpdateAvailableLanguages { available_languages } => entity.update_available_languages(available_languages.clone()),
+            TenantCommand::UpdateDefaultLanguage { default_language } => {
+                entity.update_default_language(default_language.clone())
+            },
+            TenantCommand::UpdateAvailableLanguages { available_languages } => {
+                entity.update_available_languages(available_languages.clone())
+            },
             TenantCommand::UpdateMenus { menus } => entity.update_menus(menus.clone()),
-            TenantCommand::UpdateMenuItemGroupId { menu_name, item_id, group_id } => entity.update_menu_item_group_id(menu_name.clone(), item_id.clone(), group_id.clone()),
+            TenantCommand::UpdateMenuItemGroupId { menu_name, item_id, group_id } => {
+                entity.update_menu_item_group_id(menu_name.clone(), item_id.clone(), group_id.clone())
+            },
         }
     }
 
@@ -272,9 +187,13 @@ impl<'a> TenantOps<'a> {
     }
 
     pub async fn clear_cache(&self) -> Result<(), TenantError> {
-        let mut con = self.redis_cache.get_client().get_multiplexed_async_connection().await
+        let mut con = self
+            .redis_cache
+            .get_client()
+            .get_multiplexed_async_connection()
+            .await
             .map_err(|e| TenantError::RedisError(e.to_string()))?;
-        
+
         // Obtenemos todas las claves que empiezan por all_tenants
         let keys: Vec<String> = redis::cmd("KEYS")
             .arg("all_tenants*")

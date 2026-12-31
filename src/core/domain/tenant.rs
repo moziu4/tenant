@@ -1,12 +1,12 @@
-pub mod tenant_type;
-pub mod tenant_error;
 pub mod menu;
+pub mod tenant_error;
+pub mod tenant_type;
 
 use self::menu::{Menu, MenuItem};
 use self::tenant_error::TenantError;
 use self::tenant_type::{NewTenant, RegistrationType, Tenant, TenantState};
 use crate::data::access::tenant_repo::MongoTenantRepo;
-use crate::utils::domains_ids::{MenuItemID, PlanID, TenantID};
+use crate::utils::domains_ids::{MenuItemID, TenantID};
 
 pub struct TenantEntity<'a> {
     props: Tenant,
@@ -26,7 +26,6 @@ impl<'a> TenantEntity<'a> {
             props: Tenant {
                 id: None,
                 organization_id: new_tenant.organization_id,
-                plan_id: new_tenant.plan_id,
                 state: new_tenant.state,
                 registration_type: new_tenant.registration_type,
                 default_language: new_tenant.default_language,
@@ -40,7 +39,6 @@ impl<'a> TenantEntity<'a> {
         Self { props, repo }
     }
 
-
     pub async fn create(self) -> Result<Tenant, TenantError> {
         self.repo.create(self.props).await
     }
@@ -48,11 +46,6 @@ impl<'a> TenantEntity<'a> {
     pub async fn load_by_id(tenant_id: TenantID, repo: &'a MongoTenantRepo) -> Result<Self, TenantError> {
         let tenant = repo.fetch_by_id(tenant_id).await?;
         Ok(Self { props: tenant, repo })
-    }
-
-    pub fn update_plan_id(&mut self, plan_id: Option<PlanID>) -> Result<(), TenantError> {
-        self.props.plan_id = plan_id;
-        Ok(())
     }
 
     pub fn update_state(&mut self, state: TenantState) -> Result<(), TenantError> {
@@ -80,7 +73,9 @@ impl<'a> TenantEntity<'a> {
     }
 
     pub fn get_public_menus(&self, _language: Option<String>) -> Vec<Menu> {
-        self.props.menus.iter()
+        self.props
+            .menus
+            .iter()
             .filter(|menu| menu.is_active)
             .map(|menu| {
                 let filtered_items = self.filter_items(&menu.items);
@@ -89,7 +84,8 @@ impl<'a> TenantEntity<'a> {
                     items: filtered_items,
                     is_active: menu.is_active,
                 }
-            }).collect()
+            })
+            .collect()
     }
 
     pub fn get_filtered_tenant(&self, language: Option<String>) -> Tenant {
@@ -104,7 +100,6 @@ impl<'a> TenantEntity<'a> {
             if !item.is_visible_front {
                 continue;
             }
-
 
             // Recursividad para hijos
             let mut item_clone = item.clone();
@@ -124,7 +119,8 @@ impl<'a> TenantEntity<'a> {
 
     pub fn update_menus(&mut self, menus: Vec<Menu>) -> Result<(), TenantError> {
         // Validar que solo haya un main activo
-        let active_main_count = menus.iter()
+        let active_main_count = menus
+            .iter()
             .filter(|m| m.name == "main" && m.is_active)
             .count();
 
@@ -159,7 +155,12 @@ impl<'a> TenantEntity<'a> {
             }
         }
 
-        if let Some(pos) = self.props.menus.iter().position(|m| m.name == name) {
+        if let Some(pos) = self
+            .props
+            .menus
+            .iter()
+            .position(|m| m.name == name)
+        {
             self.props.menus[pos] = updated_menu;
             Ok(())
         } else {
@@ -172,8 +173,16 @@ impl<'a> TenantEntity<'a> {
         Ok(())
     }
 
-    pub fn update_menu_item_group_id(&mut self, menu_name: String, item_id: MenuItemID, new_group_id: String) -> Result<(), TenantError> {
-        let menu = self.props.menus.iter_mut()
+    pub fn update_menu_item_group_id(
+        &mut self,
+        menu_name: String,
+        item_id: MenuItemID,
+        new_group_id: String,
+    ) -> Result<(), TenantError> {
+        let menu = self
+            .props
+            .menus
+            .iter_mut()
             .find(|m| m.name == menu_name)
             .ok_or(TenantError::MenuNotFound)?;
 

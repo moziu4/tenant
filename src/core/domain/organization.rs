@@ -1,11 +1,11 @@
-pub mod organization_type;
 pub mod organization_error;
+pub mod organization_type;
 
 use self::organization_error::OrganizationError;
 use self::organization_type::{NewOrganization, Organization, OrganizationConfiguration, OrganizationFeatures};
 use crate::core::commands::organization_command::OrganizationState;
 use crate::data::access::organization_repo::MongoOrganizationRepo;
-use crate::utils::domains_ids::{OrganizationID, PlanID};
+use crate::utils::domains_ids::OrganizationID;
 
 pub struct OrganizationEntity<'a> {
     props: Organization,
@@ -20,7 +20,6 @@ impl<'a> OrganizationEntity<'a> {
                 id: None,
                 host: new_organization.host,
                 name: new_organization.name,
-                plan: new_organization.plan,
                 state: new_organization.state,
                 limits: new_organization.limits,
                 configuration: new_organization.configuration,
@@ -33,7 +32,10 @@ impl<'a> OrganizationEntity<'a> {
         self.repo.create(self.props).await
     }
 
-    pub async fn load_by_id(organization_id: OrganizationID, repo: &'a MongoOrganizationRepo) -> Result<Self, OrganizationError> {
+    pub async fn load_by_id(
+        organization_id: OrganizationID,
+        repo: &'a MongoOrganizationRepo,
+    ) -> Result<Self, OrganizationError> {
         let organization = repo.fetch_by_id(organization_id).await?;
         Ok(Self { props: organization, repo })
     }
@@ -51,11 +53,6 @@ impl<'a> OrganizationEntity<'a> {
         Ok(())
     }
 
-    pub fn update_plan(&mut self, plan: PlanID) -> Result<(), OrganizationError> {
-        self.props.plan = plan;
-        Ok(())
-    }
-
     pub fn update_configuration(&mut self, configuration: OrganizationConfiguration) -> Result<(), OrganizationError> {
         self.props.configuration = configuration;
         Ok(())
@@ -65,7 +62,6 @@ impl<'a> OrganizationEntity<'a> {
         self.props.features = features;
         Ok(())
     }
-
 
     pub fn get_props(&self) -> &Organization {
         &self.props

@@ -1,5 +1,5 @@
 use crate::core::commands::organization_command::OrganizationState;
-use crate::utils::domains_ids::{OrganizationID, PlanID};
+use crate::utils::domains_ids::OrganizationID;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -8,7 +8,6 @@ pub struct Organization {
     pub id: Option<OrganizationID>,
     pub host: String,
     pub name: String,
-    pub plan: PlanID,
     pub state: OrganizationState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<OrganizationLimits>,
@@ -38,15 +37,6 @@ pub struct OrganizationFeatures {
     pub migration: bool,
 }
 
-impl OrganizationFeatures {
-    pub fn validate_against_plan(&self, plan_features: &crate::core::domain::plans::plan_type::PlanFeatures) -> Result<(), super::organization_error::OrganizationError> {
-        if self.migration && !plan_features.migration {
-            return Err(super::organization_error::OrganizationError::FeatureNotAllowedByPlan("migration".to_string()));
-        }
-        Ok(())
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct OrganizationLimits {
     pub max_tenants: i32,
@@ -56,7 +46,6 @@ pub struct OrganizationLimits {
 pub struct NewOrganization {
     pub host: String,
     pub name: String,
-    pub plan: PlanID,
     pub state: OrganizationState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<OrganizationLimits>,

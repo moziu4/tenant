@@ -2,26 +2,24 @@
 
 use std::sync::Arc;
 
+use crate::core::domain::perms_cat::*;
 use actix_web::{
     web,
     web::{Json, Path, Query},
-    HttpRequest,
-    HttpResponse,
-    Responder,
+    HttpRequest, HttpResponse, Responder,
 };
+use perms::has_permission;
 use serde::Deserialize;
 use std::env;
-use perms::has_permission;
-use crate::core::domain::perms_cat::*;
 
 use crate::{
     context::Context,
     core::{
         commands::tenant_command::TenantCommand,
         domain::tenant::{
+            menu::Menu,
             tenant_error::TenantError,
             tenant_type::{LoadTenantsByOrganization, NewTenant},
-            menu::Menu,
             TenantEntity,
         },
         operation::tenant_ops::TenantOps,
@@ -72,11 +70,7 @@ struct TenantQuery {
     tenant_id: Option<String>,
 }
 
-fn get_effective_tenant_id(
-    path_id: Option<String>,
-    query: Query<TenantQuery>,
-    hub_ctx: HubContext
-) -> Option<String> {
+fn get_effective_tenant_id(path_id: Option<String>, query: Query<TenantQuery>, hub_ctx: HubContext) -> Option<String> {
     if let Some(id) = path_id {
         if !id.is_empty() {
             return Some(id);
@@ -93,14 +87,14 @@ fn get_effective_tenant_id(
     None
 }
 
-async fn create_tenant(req: HttpRequest, 
-                       hub_ctx: HubContext,
-                       context: web::Data<Arc<Context>>, 
-                       payload: Json<NewTenant>) -> impl Responder
-{
+async fn create_tenant(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    context: web::Data<Arc<Context>>,
+    payload: Json<NewTenant>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_CREATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_CREATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -109,20 +103,15 @@ async fn create_tenant(req: HttpRequest,
     let tenant_repo = context.get_ref().get_tenant_repo();
     let tenant_ops = TenantOps::new(&tenant_repo, &context);
 
-    match tenant_ops.create_tenant(new_tenant).await
-    {
+    match tenant_ops.create_tenant(new_tenant).await {
         Ok(tenant) => HttpResponse::Ok().json(tenant),
         Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
     }
 }
 
-async fn load_all_tenants(req: HttpRequest, 
-                         hub_ctx: HubContext,
-                         context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn load_all_tenants(req: HttpRequest, hub_ctx: HubContext, context: web::Data<Arc<Context>>) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_READ_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_READ_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -130,22 +119,21 @@ async fn load_all_tenants(req: HttpRequest,
     let tenant_ops = TenantOps::new(&tenant_repo, &context);
 
     // Si viene del Hub con un tenant_id (host), filtramos.
-    match tenant_ops.load_all_tenants(None).await
-    {
+    match tenant_ops.load_all_tenants(None).await {
         Ok(tenants) => HttpResponse::Ok().json(tenants),
         Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
     }
 }
 
-async fn load_tenants_by_organization(req: HttpRequest,
-                                     _hub_ctx: HubContext,
-                                     context: web::Data<Arc<Context>>,
-                                     payload: Json<LoadTenantsByOrganization>) -> impl Responder
-{
+async fn load_tenants_by_organization(
+    req: HttpRequest,
+    _hub_ctx: HubContext,
+    context: web::Data<Arc<Context>>,
+    payload: Json<LoadTenantsByOrganization>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
     // Usamos el mismo permiso de lectura global o propio para organizaciones
-    if !has_permission(secret, req, TENANT_READ_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_READ_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -156,21 +144,23 @@ async fn load_tenants_by_organization(req: HttpRequest,
 
     // Para buscar por organizacion, ignoramos el filtro de host que viene del Hub
     // para que devuelva todos los tenants de esa organizacion.
-    match tenant_ops.load_all_tenants(Some(organization_id)).await
+    match tenant_ops
+        .load_all_tenants(Some(organization_id))
+        .await
     {
         Ok(tenants) => HttpResponse::Ok().json(tenants),
         Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
     }
 }
 
-async fn load_tenants_by_organization_id(req: HttpRequest,
-                                         _hub_ctx: HubContext,
-                                         path: Path<String>,
-                                         context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn load_tenants_by_organization_id(
+    req: HttpRequest,
+    _hub_ctx: HubContext,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_READ_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_READ_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -181,16 +171,16 @@ async fn load_tenants_by_organization_id(req: HttpRequest,
 
     let tenant_repo = context.get_ref().get_tenant_repo();
     let tenant_ops = TenantOps::new(&tenant_repo, &context);
-    match tenant_ops.get_tenants_by_organization_id(organization_id).await
+    match tenant_ops
+        .get_tenants_by_organization_id(organization_id)
+        .await
     {
         Ok(tenants) => HttpResponse::Ok().json(tenants),
         Err(_) => HttpResponse::NotFound().finish(),
     }
 }
 
-async fn get_tenant_by_host(hub_ctx: HubContext,
-                            context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_tenant_by_host(hub_ctx: HubContext, context: web::Data<Arc<Context>>) -> impl Responder {
     println!("tenant_routes::get_tenant_by_host (raw): {}", hub_ctx.tenant_id);
     if hub_ctx.tenant_id.is_empty() {
         return HttpResponse::BadRequest().body("No X-Tenant-Id found in request headers");
@@ -209,23 +199,26 @@ async fn get_tenant_by_host(hub_ctx: HubContext,
     }
 }
 
-async fn get_entity_by_flexible_id<'a>(id_or_host: String, 
-                                     repo: &'a crate::data::access::tenant_repo::MongoTenantRepo, 
-                                     context: &web::Data<Arc<Context>>) -> Result<TenantEntity<'a>, TenantError> {
+async fn get_entity_by_flexible_id<'a>(
+    id_or_host: String,
+    repo: &'a crate::data::access::tenant_repo::MongoTenantRepo,
+    context: &web::Data<Arc<Context>>,
+) -> Result<TenantEntity<'a>, TenantError> {
     match TenantID::parse_str(&id_or_host) {
         Ok(id) => TenantEntity::load_by_id(id, repo).await,
         Err(_) => {
             let tenant_ops = TenantOps::new(repo, context);
             let props = tenant_ops.load_tenant_by_host(id_or_host).await?;
             Ok(TenantEntity::from_props(props, repo))
-        }
+        },
     }
 }
 
-async fn get_public_menus(hub_ctx: HubContext,
-                        query: Query<TenantQuery>,
-                        context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_public_menus(
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let tenant_id_str = match get_effective_tenant_id(None, query, hub_ctx.clone()) {
         Some(id) => id,
         None => return HttpResponse::BadRequest().body("No tenant_id found in path, query or headers"),
@@ -240,11 +233,12 @@ async fn get_public_menus(hub_ctx: HubContext,
     }
 }
 
-async fn get_public_menus_with_id(hub_ctx: HubContext,
-                                 query: Query<TenantQuery>,
-                                 path: Path<String>,
-                                 context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_public_menus_with_id(
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let tenant_id_str = match get_effective_tenant_id(Some(path.into_inner()), query, hub_ctx.clone()) {
         Some(id) => id,
         None => return HttpResponse::BadRequest().body("No tenant_id found in path, query or headers"),
@@ -259,14 +253,14 @@ async fn get_public_menus_with_id(hub_ctx: HubContext,
     }
 }
 
-async fn get_all_menus(req: HttpRequest,
-                       hub_ctx: HubContext,
-                       query: Query<TenantQuery>,
-                       context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_all_menus(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -288,15 +282,15 @@ async fn get_all_menus(req: HttpRequest,
     }
 }
 
-async fn get_all_menus_with_id(req: HttpRequest,
-                              hub_ctx: HubContext,
-                              query: Query<TenantQuery>,
-                              path: Path<String>,
-                              context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_all_menus_with_id(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -318,15 +312,15 @@ async fn get_all_menus_with_id(req: HttpRequest,
     }
 }
 
-async fn add_menu(req: HttpRequest,
-                  hub_ctx: HubContext,
-                  query: Query<TenantQuery>,
-                  context: web::Data<Arc<Context>>,
-                  payload: Json<Menu>) -> impl Responder
-{
+async fn add_menu(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    context: web::Data<Arc<Context>>,
+    payload: Json<Menu>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -361,16 +355,16 @@ async fn add_menu(req: HttpRequest,
     }
 }
 
-async fn add_menu_with_id(req: HttpRequest,
-                         hub_ctx: HubContext,
-                         query: Query<TenantQuery>,
-                         path: Path<String>,
-                         context: web::Data<Arc<Context>>,
-                         payload: Json<Menu>) -> impl Responder
-{
+async fn add_menu_with_id(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+    payload: Json<Menu>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -405,16 +399,16 @@ async fn add_menu_with_id(req: HttpRequest,
     }
 }
 
-async fn update_menu(req: HttpRequest,
-                     hub_ctx: HubContext,
-                     query: Query<TenantQuery>,
-                     path: Path<String>,
-                     context: web::Data<Arc<Context>>,
-                     payload: Json<Menu>) -> impl Responder
-{
+async fn update_menu(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+    payload: Json<Menu>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -450,16 +444,16 @@ async fn update_menu(req: HttpRequest,
     }
 }
 
-async fn update_menu_with_id(req: HttpRequest,
-                             hub_ctx: HubContext,
-                             query: Query<TenantQuery>,
-                             path: Path<(String, String)>,
-                             context: web::Data<Arc<Context>>,
-                             payload: Json<Menu>) -> impl Responder
-{
+async fn update_menu_with_id(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<(String, String)>,
+    context: web::Data<Arc<Context>>,
+    payload: Json<Menu>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -495,15 +489,15 @@ async fn update_menu_with_id(req: HttpRequest,
     }
 }
 
-async fn delete_menu(req: HttpRequest,
-                     hub_ctx: HubContext,
-                     query: Query<TenantQuery>,
-                     path: Path<String>,
-                     context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn delete_menu(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -539,15 +533,15 @@ async fn delete_menu(req: HttpRequest,
     }
 }
 
-async fn delete_menu_with_id(req: HttpRequest,
-                             hub_ctx: HubContext,
-                             query: Query<TenantQuery>,
-                             path: Path<(String, String)>,
-                             context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn delete_menu_with_id(
+    req: HttpRequest,
+    hub_ctx: HubContext,
+    query: Query<TenantQuery>,
+    path: Path<(String, String)>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -583,14 +577,14 @@ async fn delete_menu_with_id(req: HttpRequest,
     }
 }
 
-async fn get_tenant_by_id(req: HttpRequest, 
-                         _hub_ctx: HubContext,
-                         path: Path<String>, 
-                         context: web::Data<Arc<Context>>) -> impl Responder
-{
+async fn get_tenant_by_id(
+    req: HttpRequest,
+    _hub_ctx: HubContext,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_READ_OWN).await
-    {
+    if !has_permission(secret, req, TENANT_READ_OWN).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -602,23 +596,49 @@ async fn get_tenant_by_id(req: HttpRequest,
     let tenant_repo = context.get_ref().get_tenant_repo();
     let tenant_ops = TenantOps::new(&tenant_repo, &context);
 
-    match tenant_ops.load_tenant_by_id(tenant_id).await
+    match tenant_ops.load_tenant_by_id(tenant_id).await {
+        Ok(tenant) => HttpResponse::Ok().json(tenant),
+        Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
+    }
+}
+
+async fn dispatch_commands(
+    req: HttpRequest,
+    _hub_ctx: HubContext,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+    payload: Json<Vec<TenantCommand>>,
+) -> impl Responder {
+    let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
+    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await {
+        return HttpResponse::Forbidden().body("No permission");
+    }
+
+    let tenant_id = match TenantID::parse_str(&path.into_inner()) {
+        Ok(id) => id,
+        Err(_) => return HttpResponse::BadRequest().body("Invalid ID format"),
+    };
+
+    let tenant_repo = context.get_ref().get_tenant_repo();
+    let tenant_ops = TenantOps::new(&tenant_repo, &context);
+
+    match tenant_ops
+        .dispatch_commands(tenant_id, &payload.into_inner())
+        .await
     {
         Ok(tenant) => HttpResponse::Ok().json(tenant),
         Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
     }
 }
 
-async fn dispatch_commands(req: HttpRequest,
-                           _hub_ctx: HubContext,
-                           path: Path<String>,
-                           context: web::Data<Arc<Context>>,
-                           payload: Json<Vec<TenantCommand>>)
-                           -> impl Responder
-{
+async fn delete_tenant_by_id(
+    req: HttpRequest,
+    _hub_ctx: HubContext,
+    path: Path<String>,
+    context: web::Data<Arc<Context>>,
+) -> impl Responder {
     let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_UPDATE_GLOBAL).await
-    {
+    if !has_permission(secret, req, TENANT_DELETE_GLOBAL).await {
         return HttpResponse::Forbidden().body("No permission");
     }
 
@@ -630,34 +650,7 @@ async fn dispatch_commands(req: HttpRequest,
     let tenant_repo = context.get_ref().get_tenant_repo();
     let tenant_ops = TenantOps::new(&tenant_repo, &context);
 
-    match tenant_ops.dispatch_commands(tenant_id, &payload.into_inner()).await
-    {
-        Ok(tenant) => HttpResponse::Ok().json(tenant),
-        Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
-    }
-}
-
-async fn delete_tenant_by_id(req: HttpRequest, 
-                            _hub_ctx: HubContext,
-                            path: Path<String>, 
-                            context: web::Data<Arc<Context>>) -> impl Responder
-{
-    let secret = env::var("SECRET_KEY").expect("SECRET_KEY not found");
-    if !has_permission(secret, req, TENANT_DELETE_GLOBAL).await
-    {
-        return HttpResponse::Forbidden().body("No permission");
-    }
-
-    let tenant_id = match TenantID::parse_str(&path.into_inner()) {
-        Ok(id) => id,
-        Err(_) => return HttpResponse::BadRequest().body("Invalid ID format"),
-    };
-
-    let tenant_repo = context.get_ref().get_tenant_repo();
-    let tenant_ops = TenantOps::new(&tenant_repo, &context);
-
-    match tenant_ops.delete_tenant(tenant_id).await
-    {
+    match tenant_ops.delete_tenant(tenant_id).await {
         Ok(_) => HttpResponse::Ok().finish(),
         Err(err) => HttpResponse::InternalServerError().json(err.to_string()),
     }

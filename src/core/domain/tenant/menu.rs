@@ -1,10 +1,10 @@
-use serde::{Deserialize, Serialize};
 use crate::utils::domains_ids::MenuItemID;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum FeatureType {
-    Migration
+    Migration,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -41,5 +41,5 @@ pub struct Menu {
     pub name: String, // e.g., "main", "footer"
     pub items: Vec<MenuItem>,
     #[serde(default)]
-    pub is_active: bool
+    pub is_active: bool,
 }

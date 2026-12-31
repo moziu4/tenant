@@ -1,7 +1,7 @@
-pub mod mongo;
 pub mod migrator;
-use mongodb::Client;
+pub mod mongo;
 use mongodb::error::Error as MongoError;
+use mongodb::Client;
 
 pub struct MigrationContext {
     pub client: Client,
@@ -11,5 +11,4 @@ pub struct MigrationContext {
 pub trait Migration: Send + Sync {
     fn name(&self) -> &'static str; // Nombre único de la migración
     async fn up(&self, context: &MigrationContext) -> Result<(), MongoError>;
-
 }

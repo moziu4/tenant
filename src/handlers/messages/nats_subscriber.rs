@@ -1,21 +1,21 @@
 #![allow(dead_code, unused_imports)]
 
-use std::sync::Arc;
 use crate::context::Context;
+use crate::core::domain::tenant::menu::{FeatureType, Menu, MenuItem, MenuItemType};
+use crate::core::domain::tenant::TenantEntity;
 use crate::handlers::messages::GroupIDCreatedEvent;
-use crate::core::domain::tenant::menu::{Menu, MenuItem, MenuItemType, FeatureType};
 use crate::utils::domains_ids::TenantID;
 use futures_util::StreamExt;
+use std::sync::Arc;
 use tracing::{error, info};
-use crate::core::domain::tenant::TenantEntity;
 
 pub async fn start_nats_subscriber(context: Arc<Context>) {
     let client = context.get_nats_handler().get_client();
     // Suscribirse a todos los eventos de creación de grupos de contenido
     let subject = "content.group.created.*";
-    
+
     info!("Iniciando suscriptor NATS para subject: {}", subject);
-    
+
     match client.subscribe(subject.to_string()).await {
         Ok(mut subscription) => {
             info!("Suscrito correctamente a {}", subject);
@@ -23,25 +23,27 @@ pub async fn start_nats_subscriber(context: Arc<Context>) {
                 let payload = message.payload;
                 match serde_json::from_slice::<GroupIDCreatedEvent>(&payload) {
                     Ok(event) => {
-                        info!("Recibido evento GroupIDCreated: tenant_id={}, slug={}, group_id={}", 
-                            event.tenant_id, event.slug, event.group_id);
-                        
+                        info!(
+                            "Recibido evento GroupIDCreated: tenant_id={}, slug={}, group_id={}",
+                            event.tenant_id, event.slug, event.group_id
+                        );
+
                         let _context_clone = context.clone();
                         actix_web::rt::spawn(async move {
                             // if let Err(e) = handle_group_id_created(context_clone, event).await {
                             //     error!("Error manejando GroupIDCreated: {}", e);
                             // }
                         });
-                    }
+                    },
                     Err(e) => {
                         error!("Error deserializando GroupIDCreatedEvent: {} de payload {:?}", e, payload);
-                    }
+                    },
                 }
             }
-        }
+        },
         Err(e) => {
             error!("Error al suscribirse a {}: {}", subject, e);
-        }
+        },
     }
 }
 

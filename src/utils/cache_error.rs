@@ -1,6 +1,5 @@
 #[derive(Debug, thiserror::Error)]
-pub enum CacheError
-{
+pub enum CacheError {
     #[error("Redis error: {0}")]
     Redis(#[from] redis::RedisError),
     #[error("Serialization error: {0}")]

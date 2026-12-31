@@ -1,20 +1,18 @@
-use std::collections::HashSet;
-use std::env;
-use mongodb::{bson::doc, error::Error as MongoError, Collection, Database};
-use chrono::{Utc, DateTime};
+use crate::data::access::migration::{Migration, MigrationContext};
+use chrono::{DateTime, Utc};
 use dotenv::dotenv;
 use futures_util::TryStreamExt;
+use mongodb::{bson::doc, error::Error as MongoError, Collection, Database};
 use serde::{Deserialize, Serialize};
-use tracing::{info, error};
-use crate::data::access::migration::{Migration, MigrationContext};
-
+use std::collections::HashSet;
+use std::env;
+use tracing::{error, info};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MigrationLog {
     pub name: String,
     pub applied_at: DateTime<Utc>,
 }
-
 
 pub struct Migrator {
     db: Database,
@@ -25,8 +23,7 @@ pub struct Migrator {
 impl Migrator {
     pub fn new(context: &MigrationContext) -> Self {
         dotenv().ok();
-        let database_name = env::var("MONGO_DATABASE")
-            .expect("Database name isn't found in environment variables.");
+        let database_name = env::var("MONGO_DATABASE").expect("Database name isn't found in environment variables.");
 
         Self {
             db: context.client.database(database_name.as_str()),
@@ -48,10 +45,7 @@ impl Migrator {
 
         let logs: Vec<MigrationLog> = cursor.try_collect().await?;
 
-        self.applied_migrations = logs
-            .into_iter()
-            .map(|log| log.name)
-            .collect();
+        self.applied_migrations = logs.into_iter().map(|log| log.name).collect();
         Ok(())
     }
 
@@ -73,18 +67,17 @@ impl Migrator {
 
             // Intentamos aplicar la migración
             info!("Aplicando migración '{}'", name);
-            match migration.up(&MigrationContext {
-                client: self.db.client().clone(),
-            }).await {
+            match migration
+                .up(&MigrationContext { client: self.db.client().clone() })
+                .await
+            {
                 Ok(_) => {
                     info!("Migración '{}' aplicada correctamente", name);
                     migration_logs
-                        .insert_one(
-                            MigrationLog {
-                                name: name.clone(),
-                                applied_at: Utc::now(),
-                            },
-                        )
+                        .insert_one(MigrationLog {
+                            name: name.clone(),
+                            applied_at: Utc::now(),
+                        })
                         .await?;
                     self.applied_migrations.insert(name);
                     applied_count += 1;
@@ -92,7 +85,7 @@ impl Migrator {
                 Err(err) => {
                     error!("Error aplicando migración '{}': {:?}", name, err);
                     return Err(err);
-                }
+                },
             }
         }
 
